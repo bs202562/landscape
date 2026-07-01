@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Landscape Generator v2.0</title>
+	<script src="./vendor/tailwind/browser.js"></script>
+	<script type="importmap">
+		{
+			"imports": {
+				"three": "./vendor/three/build/three.module.js",
+				"three/addons/": "./vendor/three/examples/jsm/"
+			}
+		}
+	</script>
+	<link href="./vendor/fonts/fonts.css" rel="stylesheet">
+	<link rel="stylesheet" href="./Styles.css">
+</head>
+
+<body class="text-white">
+
+	<div class="ios-keep-bar">
+		<button id="iosResetButton" class="ios-keep-button" type="button">Regenerate</button>
+		<button id="iosDebugToggleButton" class="ios-keep-button" type="button">3D Models</button>
+		<button id="iosOrbitRotateButton" class="ios-keep-button" type="button">Orbit</button>
+		<button id="iosGtaoButton" class="ios-keep-button" type="button">
+			<span id="ios-gtao-hint">GTAO <span style="color:var(--state-off)">off</span></span>
+		</button>
+		<button id="iosStaticAOButton" class="ios-keep-button" type="button">
+			<span id="ios-static-ao-hint">Heightmap AO <span style="color:var(--state-on)">on</span></span>
+		</button>
+	</div>
+
+	<div id="dayNightControlDock">
+		<div id="dayNightSliderDock">
+			<label id="dayNightSliderLabel" for="dayNightTimeSlider">
+				<span>Time of day</span>
+				<output id="dayNightTimeValue" for="dayNightTimeSlider">12:00</output>
+			</label>
+			<input id="dayNightTimeSlider" type="range" min="0" max="1000" step="1" value="500" aria-label="Time of day">
+		</div>
+		<button id="dayNightAnimateButton" class="target-night" type="button" aria-label="Go to night" title="Go to night">
+			<svg class="day-night-sun-icon" viewBox="0 0 24 24" aria-hidden="true">
+				<circle cx="12" cy="12" r="4"></circle>
+				<path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"></path>
+			</svg>
+			<svg class="day-night-moon-icon" viewBox="0 0 24 24" aria-hidden="true">
+				<path d="M20.3 15.1A8.2 8.2 0 0 1 8.9 3.7A8.9 8.9 0 1 0 20.3 15.1z"></path>
+			</svg>
+		</button>
+	</div>
+
+	<!-- UI Overlay -->
+	<div class="ui-layer fixed top-0 left-0 w-full p-6 flex justify-between items-start pointer-events-none z-10">
+		<div class="glass p-4 pointer-events-auto" id="wfcPanel">
+			<div class="flex justify-between items-start gap-3">
+				<div id="wfcPanelTitleBlock">
+					<div class="titleHeaderRow mb-1">
+						<h1 class="text-xl font-bold">Landscape Generator v2.0</h1>
+					</div>
+					<div class="seedStatusRow text-xs text-gray-400 uppercase tracking-widest">
+						<div class="seedControls">
+							<span>Seed:</span>
+							<button id="previousSeedButton" type="button" class="seedStepButton" title="Previous seed" aria-label="Previous seed"></button>
+							<input id="currentSeedDisplay" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="-"
+								class="bg-transparent border-0 border-b border-white/20 text-gray-400 font-mono tracking-widest w-28 focus:outline-none focus:border-blue-300">
+							<button id="nextSeedButton" type="button" class="seedStepButton" title="Next seed" aria-label="Next seed"></button>
+						</div>
+						<div id="mainGenerationProgress">
+							Progress: <span id="mainProgressText">0 tiles</span>
+						</div>
+					</div>
+				</div>
+				<div class="flex items-center gap-2">
+					<button id="wfcPanelCollapse" type="button" class="panelCollapseButton" aria-label="Collapse generation panel" aria-expanded="true">X</button>
+				</div>
+			</div>
+
+			<div id="wfcPanelBody">
+				<div class="generationSpeedGrid grid gap-2">
+					<button id="slowGenerationButton"
+						class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded font-medium transition-colors">
+						Slow
+					</button>
+					<button id="normalGenerationButton"
+						class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded font-medium transition-colors">
+						Fast
+					</button>
+					<button id="instantButton"
+						class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded font-medium transition-colors">
+						Instant
+					</button>
+					<button id="resetButton"
+						class="bg-red-900/40 hover:bg-red-800/60 px-4 py-2 rounded font-medium transition-colors border border-red-500/30">
+						Regenerate
+					</button>
+				</div>
+				<div class="renderQuickToggleRow">
+					<button id="topGtaoButton" type="button" title="Toggle GTAO">
+						<span id="top-gtao-hint">GTAO <span style="color:var(--state-off)">off</span></span>
+					</button>
+					<button id="topStaticAOButton" type="button" title="Toggle Heightmap AO">
+						<span id="top-static-ao-hint">Heightmap AO <span style="color:var(--state-on)">on</span></span>
+					</button>
+					<button id="gradientToggleButton"
+						class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+						title="Toggle Vertical Gradient">
+						<div class="text-center">
+							<div id="gradient-hint" class="text-xs text-gray-300 font-medium">Vertical gradient <span style="color:var(--state-on)">on</span></div>
+						</div>
+					</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- Seed Management -->
+		<div id="seedManagementPanel" class="glass p-4 pointer-events-auto flex flex-col items-center gap-1">
+			<div class="flex gap-1">
+				<button class="seedSlotButton" data-slot="0" title="Slot 1 - Empty (Right-click to save)">1</button>
+				<button class="seedSlotButton" data-slot="1" title="Slot 2 - Empty (Right-click to save)">2</button>
+				<button class="seedSlotButton" data-slot="2" title="Slot 3 - Empty (Right-click to save)">3</button>
+				<button class="seedSlotButton" data-slot="3" title="Slot 4 - Empty (Right-click to save)">4</button>
+				<button class="seedSlotButton" data-slot="4" title="Slot 5 - Empty (Right-click to save)">5</button>
+				<button class="seedSlotButton" data-slot="5" title="Slot 6 - Empty (Right-click to save)">6</button>
+				<button class="seedSlotButton" data-slot="6" title="Slot 7 - Empty (Right-click to save)">7</button>
+				<button class="seedSlotButton" data-slot="7" title="Slot 8 - Empty (Right-click to save)">8</button>
+			</div>
+			<div class="text-xs text-gray-500">Left-click load, right-click save</div>
+		</div>
+
+		<div id="debugToolkitRoot">
+			<button id="debugToolkitButton" type="button" aria-expanded="false" aria-controls="debugToolkitPanel">Debug toolkit</button>
+			<div id="debugToolkitPanel" aria-label="Debug toolkit">
+				<div class="debug-toolkit-header">
+					<div>
+						<div class="debug-toolkit-title">Debug Toolkit</div>
+					</div>
+					<button id="debugToolkitClose" type="button" aria-label="Close debug toolkit">x</button>
+				</div>
+
+				<div class="debug-toolkit-section debug-toolkit-extra-section">
+					<div class="debug-toolkit-section-title">Generation</div>
+					<div class="debug-toolkit-controls">
+						<button id="viewToggleButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Pieces View">
+							<div class="text-center">
+								<div id="view-toggle-hint" class="text-xs text-gray-300 font-medium">Pieces view</div>
+							</div>
+						</button>
+						<button id="cameraToggleButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg hidden"
+							title="Toggle Pieces Camera">
+							<div class="text-center">
+								<div class="text-xs text-gray-300 font-medium">Top down</div>
+							</div>
+						</button>
+					</div>
+
+					<div id="comboTilesControl">
+						<label class="flex items-center gap-2 text-sm cursor-pointer">
+							<input type="checkbox" id="comboTilesToggle"
+								class="w-4 h-4 text-blue-600 bg-gray-800 border-gray-600 rounded focus:ring-blue-500 focus:ring-2"
+								checked>
+							<span>Use Combo Tiles</span>
+						</label>
+						<div class="mt-1 text-xs text-gray-500">
+							Pattern detection stats: <span id="patternStats">0 patterns</span>
+						</div>
+					</div>
+
+					<label class="flex items-center gap-2 text-sm cursor-pointer mt-3">
+						<input type="checkbox" id="stopAfterPreGenToggle"
+							class="w-4 h-4 text-blue-600 bg-gray-800 border-gray-600 rounded focus:ring-blue-500 focus:ring-2">
+						<span>Stop after pre-generation</span>
+					</label>
+					<div class="mt-1 text-xs text-gray-500">
+						Stop after placing initial terrain features
+					</div>
+
+				</div>
+
+				<div class="debug-toolkit-section">
+					<div class="debug-toolkit-section-title">Overrides</div>
+					<div class="debug-toolkit-controls">
+						<button id="debugToggleButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Debug Mode (D)">
+							<div class="text-center">
+								<div id="debug-hint" class="text-xs text-gray-300 font-medium">3D Models <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="godrayDebugButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle God Ray Debug">
+							<div class="text-center">
+								<div id="godray-debug-hint" class="text-xs text-gray-300 font-medium">Ray debug <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="cloudCookieDebugButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Show Cloud Shadow Mask">
+							<div class="text-center">
+								<div id="cloud-cookie-debug-hint" class="text-xs text-gray-300 font-medium">Cloud mask <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="godrayNoiseButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Show God Ray Pool Noise">
+							<div class="text-center">
+								<div id="godray-noise-hint" class="text-xs text-gray-300 font-medium">Pool noise <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="edgeDebugButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Edge Debug View (E)">
+							<div class="text-center">
+								<div id="edge-debug-hint" class="text-xs text-gray-300 font-medium">Edges <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="orbitRotateButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Orbit Rotation (R)">
+							<div class="text-center">
+								<div id="orbit-rotate-hint" class="text-xs text-gray-300 font-medium">Orbit <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="cameraSwayButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Gentle Camera Sway">
+							<div class="text-center">
+								<div id="camera-sway-hint" class="text-xs text-gray-300 font-medium">Sway <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+					</div>
+				</div>
+
+				<div class="debug-toolkit-section">
+					<div class="debug-toolkit-section-title">Rendering</div>
+					<div class="debug-toolkit-controls">
+						<button id="celShadingButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Cel Shading Mode">
+							<div class="text-center">
+								<div id="cel-shading-hint" class="text-xs text-gray-300 font-medium">2-tone shading <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="shadowButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Shadows (S)">
+							<div class="text-center">
+								<div id="shadow-hint" class="text-xs text-gray-300 font-medium">Shadows <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="shadowSoftnessButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Shadow Softness (F)">
+							<div class="text-center">
+								<div id="shadow-softness-hint" class="text-xs text-gray-300 font-medium">Soft shadows <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="gridToggleButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Grid Lines (G)">
+							<div class="text-center">
+								<div id="grid-hint" class="text-xs text-gray-300 font-medium">Grid <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="godrayGroundButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle God Ray Ground Areas">
+							<div class="text-center">
+								<div id="godray-ground-hint" class="text-xs text-gray-300 font-medium">Godray ground areas <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="terrainSkirtMaterialButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Terrain Skirt Material">
+							<div class="text-center">
+								<div id="terrain-skirt-material-hint" class="text-xs text-gray-300 font-medium">Skirt fancy <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="giProbesButton"
+							class="debug-toolkit-extra-control glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle GI Probes">
+							<div class="text-center">
+								<div id="gi-probes-hint" class="text-xs text-gray-300 font-medium">GI probes <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="giProbeHelperButton"
+							class="debug-toolkit-extra-control glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle GI Probe Helper">
+							<div class="text-center">
+								<div id="gi-probe-helper-hint" class="text-xs text-gray-300 font-medium">GI helper <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="giContributionButton"
+							class="debug-toolkit-extra-control glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Show Only GI Probe Contribution">
+							<div class="text-center">
+								<div id="gi-contribution-hint" class="text-xs text-gray-300 font-medium">GI contribution <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<div class="ao-minisection">
+							<div class="ao-minisection-title">Heightmap AO</div>
+							<div class="ao-minisection-grid">
+								<button id="staticAOMapButton"
+									class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+									title="Toggle Heightmap AO">
+									<div class="text-center">
+										<div id="static-ao-map-hint" class="text-xs text-gray-300 font-medium">Heightmap AO <span style="color:var(--state-on)">on</span></div>
+									</div>
+								</button>
+
+								<div id="staticAOStyleGroup" class="gtaoStyleGroup" title="Heightmap AO tint style">
+									<button id="staticAOStyleMultiplyButton" type="button" class="gtaoStyleButton" aria-label="Heightmap AO style Multiply"></button>
+									<button id="staticAOStyleColoredButton" type="button" class="gtaoStyleButton" aria-label="Heightmap AO style Tint + Color"></button>
+									<button id="staticAOStyleArtisticButton" type="button" class="gtaoStyleButton groundColorStyle" aria-label="Heightmap AO style Ground Color"></button>
+								</div>
+
+								<button id="staticAOPreviewButton"
+									class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+									title="Toggle Heightmap AO Preview">
+									<div class="text-center">
+										<div id="static-ao-preview-hint" class="text-xs text-gray-300 font-medium">Heightmap AO preview <span style="color:var(--state-off)">off</span></div>
+									</div>
+								</button>
+
+								<button id="staticAOBakeButton"
+									class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+									title="Bake Heightmap AO">
+									<div class="text-center">
+										<div class="text-xs text-gray-300 font-medium">Bake AO map</div>
+									</div>
+								</button>
+							</div>
+						</div>
+
+						<div class="ao-minisection">
+							<div class="ao-minisection-title">GTAO</div>
+							<div class="ao-minisection-grid">
+								<button id="gtaoButton"
+									class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+									title="Toggle GTAO">
+									<div class="text-center">
+										<div id="gtao-hint" class="text-xs text-gray-300 font-medium">GTAO <span style="color:var(--state-off)">off</span></div>
+									</div>
+								</button>
+
+								<div id="gtaoStyleGroup" class="gtaoStyleGroup" title="GTAO composite style">
+									<button id="gtaoStyleMultiplyButton" type="button" class="gtaoStyleButton" aria-label="GTAO style Multiply"></button>
+									<button id="gtaoStyleColoredButton" type="button" class="gtaoStyleButton" aria-label="GTAO style Tint + Color"></button>
+									<button id="gtaoStyleArtisticButton" type="button" class="gtaoStyleButton groundColorStyle" aria-label="GTAO style Ground Color"></button>
+								</div>
+
+								<button id="gtaoDebugViewButton"
+									class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+									title="Cycle GTAO debug buffer view">
+									<div class="text-center">
+										<div id="gtao-debug-hint" class="text-xs text-gray-300 font-medium">AO buffer <span style="color:var(--state-off)">off</span></div>
+									</div>
+								</button>
+							</div>
+						</div>
+
+					</div>
+				</div>
+
+				<div class="debug-toolkit-section">
+					<div class="debug-toolkit-section-title">Visibility</div>
+					<div class="debug-toolkit-controls">
+						<button id="birdsVisibilityButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Birds">
+							<div class="text-center">
+								<div id="birds-visibility-hint" class="text-xs text-gray-300 font-medium">Birds <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="cloudVisibilityButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Sky Cloud">
+							<div class="text-center">
+								<div id="cloud-visibility-hint" class="text-xs text-gray-300 font-medium">Cloud <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="cloudShadowVisibilityButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Cloud Shadow">
+							<div class="text-center">
+								<div id="cloud-shadow-visibility-hint" class="text-xs text-gray-300 font-medium">Cloud shadow <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="waterVisibilityButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Water">
+							<div class="text-center">
+								<div id="water-visibility-hint" class="text-xs text-gray-300 font-medium">Water <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="waterGlintsButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Water Glints">
+							<div class="text-center">
+								<div id="water-glints-hint" class="text-xs text-gray-300 font-medium">Water glints <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="godraysVisibilityButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle God Rays">
+							<div class="text-center">
+								<div id="godrays-visibility-hint" class="text-xs text-gray-300 font-medium">God rays <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="vignetteVisibilityButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Vignette Overlay">
+							<div class="text-center">
+								<div id="vignette-visibility-hint" class="text-xs text-gray-300 font-medium">Vignette <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="starsVisibilityButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Stars">
+							<div class="text-center">
+								<div id="stars-visibility-hint" class="text-xs text-gray-300 font-medium">Stars <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="cometVisibilityButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Comet">
+							<div class="text-center">
+								<div id="comet-visibility-hint" class="text-xs text-gray-300 font-medium">Comet <span style="color:var(--state-on)">on</span></div>
+							</div>
+						</button>
+
+						<button id="tileHoverInfoButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Tile Hover Info">
+							<div class="text-center">
+								<div id="tile-hover-info-hint" class="text-xs text-gray-300 font-medium">Tile hover <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+					</div>
+				</div>
+
+				<div class="debug-toolkit-section">
+					<div class="debug-toolkit-section-title">Logging</div>
+					<div class="debug-toolkit-controls">
+						<button id="logCellInfoButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Extra Logs">
+							<div class="text-center">
+								<div id="extra-logs-hint" class="text-xs text-gray-300 font-medium">Extra logs <span style="color:var(--state-off)">off</span></div>
+								<input type="checkbox" id="logCellInfoToggle"
+									class="hidden">
+							</div>
+						</button>
+
+						<button id="logCombosButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Log Combo Tiles Info (L)">
+							<div class="text-center">
+								<div class="text-xs text-gray-300 font-medium">Log combos</div>
+							</div>
+						</button>
+
+						<button id="dayNightLogsButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Day Night Transition Logs">
+							<div class="text-center">
+								<div id="day-night-logs-hint" class="text-xs text-gray-300 font-medium">Day night logs <span style="color:var(--state-off)">off</span></div>
+								<input type="checkbox" id="dayNightLogsToggle"
+									class="hidden">
+							</div>
+						</button>
+
+						<button id="cameraAngleToastButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Copy Camera Angle On Release">
+							<div class="text-center">
+								<div id="camera-angle-toast-hint" class="text-xs text-gray-300 font-medium">Camera angle <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="cameraDistanceDebugButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Camera Distance Debug">
+							<div class="text-center">
+								<div id="camera-distance-debug-hint" class="text-xs text-gray-300 font-medium">Camera distance <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="cameraPositionDebugButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Toggle Camera Position Debug">
+							<div class="text-center">
+								<div id="camera-position-debug-hint" class="text-xs text-gray-300 font-medium">Camera position <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+
+						<button id="defaultSeedLogButton"
+							class="glass p-3 pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+							title="Use Default Seed On Load">
+							<div class="text-center">
+								<div id="default-seed-log-hint" class="text-xs text-gray-300 font-medium">Default seed <span style="color:var(--state-off)">off</span></div>
+							</div>
+						</button>
+					</div>
+				</div>
+
+				<div class="debug-toolkit-section">
+					<div class="debug-toolkit-section-title">Tweakables</div>
+					<div class="tw-group tw-general">
+						<div class="debug-toolkit-subtitle">General</div>
+						<label class="debug-toolkit-slider">
+							<span>Exposure</span>
+							<output id="exposurePercentValue" for="exposurePercentSlider">300%</output>
+							<input id="exposurePercentSlider" type="range" min="25" max="400" step="5" value="300">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Bird height</span>
+							<output id="birdHeightPercentValue" for="birdHeightPercentSlider">30%</output>
+							<input id="birdHeightPercentSlider" type="range" min="0" max="100" step="5" value="30">
+						</label>
+					</div>
+					<div class="tw-group tw-clouds">
+						<div class="debug-toolkit-subtitle">Sky &amp; Clouds</div>
+						<label class="debug-toolkit-slider">
+							<span>Cloud height</span>
+							<output id="cloudHeightPercentValue" for="cloudHeightPercentSlider">15%</output>
+							<input id="cloudHeightPercentSlider" type="range" min="0" max="50" step="5" value="15">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Sky cloud opacity</span>
+							<output id="skyCloudOpacityPercentValue" for="skyCloudOpacityPercentSlider">65%</output>
+							<input id="skyCloudOpacityPercentSlider" type="range" min="0" max="100" step="5" value="65">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Sky cloud layers</span>
+							<output id="skyCloudLayerCountValue" for="skyCloudLayerCountSlider">5</output>
+							<input id="skyCloudLayerCountSlider" type="range" min="1" max="8" step="1" value="5">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Cloud layer spacing</span>
+							<output id="skyCloudLayerSpacingPercentValue" for="skyCloudLayerSpacingPercentSlider">4%</output>
+							<input id="skyCloudLayerSpacingPercentSlider" type="range" min="0" max="30" step="1" value="4">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Cloud rim light</span>
+							<output id="skyCloudRimLightPercentValue" for="skyCloudRimLightPercentSlider">60%</output>
+							<input id="skyCloudRimLightPercentSlider" type="range" min="0" max="200" step="5" value="60">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Sky cloud bottom color</span>
+							<output id="skyCloudBottomColorValue" for="skyCloudBottomColorPicker">#f1f5f9</output>
+							<input id="skyCloudBottomColorPicker" type="color" value="#f1f5f9">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Sky cloud top color</span>
+							<output id="skyCloudTopColorValue" for="skyCloudTopColorPicker">#edeef2</output>
+							<input id="skyCloudTopColorPicker" type="color" value="#edeef2">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Cloud mask intensity</span>
+							<output id="cloudMaskIntensityPercentValue" for="cloudMaskIntensityPercentSlider">45%</output>
+							<input id="cloudMaskIntensityPercentSlider" type="range" min="0" max="100" step="5" value="45">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Cloud scale</span>
+							<output id="cloudScalePercentValue" for="cloudScalePercentSlider">25%</output>
+							<input id="cloudScalePercentSlider" type="range" min="25" max="300" step="5" value="25">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Cloud shadow tint</span>
+							<output id="cloudShadowTintValue" for="cloudShadowTintPicker">#000f85</output>
+							<input id="cloudShadowTintPicker" type="color" value="#000f85">
+						</label>
+					</div>
+					<div class="tw-group tw-sun">
+						<div class="debug-toolkit-subtitle">Sun</div>
+						<label class="debug-toolkit-slider">
+							<span>Sun glow intensity</span>
+							<output id="sunGlowIntensityPercentValue" for="sunGlowIntensityPercentSlider">100%</output>
+							<input id="sunGlowIntensityPercentSlider" type="range" min="0" max="200" step="5" value="100">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Sun glow color</span>
+							<output id="sunGlowColorValue" for="sunGlowColorPicker">#ffc77a</output>
+							<input id="sunGlowColorPicker" type="color" value="#ffc77a">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Sun streaks intensity</span>
+							<output id="sunStreaksIntensityPercentValue" for="sunStreaksIntensityPercentSlider">100%</output>
+							<input id="sunStreaksIntensityPercentSlider" type="range" min="0" max="200" step="5" value="100">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Sun streaks color</span>
+							<output id="sunStreaksColorValue" for="sunStreaksColorPicker">#ffd5a8</output>
+							<input id="sunStreaksColorPicker" type="color" value="#ffd5a8">
+						</label>
+					</div>
+					<div class="tw-group tw-night-rim">
+						<div class="debug-toolkit-subtitle">Night Rim Light</div>
+						<label class="debug-toolkit-slider">
+							<span>Left / right bias</span>
+							<output id="nightRimViewSidePercentValue" for="nightRimViewSidePercentSlider">65%</output>
+							<input id="nightRimViewSidePercentSlider" type="range" min="-150" max="150" step="1" value="65">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Vertical bias</span>
+							<output id="nightRimViewUpPercentValue" for="nightRimViewUpPercentSlider">80%</output>
+							<input id="nightRimViewUpPercentSlider" type="range" min="0" max="150" step="1" value="80">
+						</label>
+					</div>
+					<div class="tw-group tw-ao">
+						<div class="debug-toolkit-subtitle">Heightmap AO</div>
+						<label class="debug-toolkit-slider">
+							<span>Heightmap AO bake height</span>
+							<output id="staticAOAltitudePercentValue" for="staticAOAltitudePercentSlider">100%</output>
+							<input id="staticAOAltitudePercentSlider" type="range" min="0" max="300" step="5" value="100">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Heightmap AO fade height</span>
+							<output id="staticAOFadeHeightValue" for="staticAOFadeHeightSlider">1</output>
+							<input id="staticAOFadeHeightSlider" type="range" min="0.5" max="12" step="0.5" value="1">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Heightmap AO strength</span>
+							<output id="staticAOStrengthPercentValue" for="staticAOStrengthPercentSlider">70%</output>
+							<input id="staticAOStrengthPercentSlider" type="range" min="0" max="100" step="2" value="70">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Heightmap AO light falloff</span>
+							<output id="staticAOLightInfluencePercentValue" for="staticAOLightInfluencePercentSlider">40%</output>
+							<input id="staticAOLightInfluencePercentSlider" type="range" min="0" max="100" step="2" value="40">
+						</label>
+					</div>
+					<div class="tw-group tw-fog">
+						<div class="debug-toolkit-subtitle">Height Fog</div>
+						<label class="debug-toolkit-slider">
+							<span>Morning strength</span>
+							<output id="heightFogMorningStrengthPercentValue" for="heightFogMorningStrengthPercentSlider">5%</output>
+							<input id="heightFogMorningStrengthPercentSlider" type="range" min="0" max="200" step="5" value="5">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Day strength</span>
+							<output id="heightFogDayStrengthPercentValue" for="heightFogDayStrengthPercentSlider">0%</output>
+							<input id="heightFogDayStrengthPercentSlider" type="range" min="0" max="200" step="5" value="0">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Evening strength</span>
+							<output id="heightFogEveningStrengthPercentValue" for="heightFogEveningStrengthPercentSlider">10%</output>
+							<input id="heightFogEveningStrengthPercentSlider" type="range" min="0" max="200" step="5" value="10">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Night strength</span>
+							<output id="heightFogNightStrengthPercentValue" for="heightFogNightStrengthPercentSlider">25%</output>
+							<input id="heightFogNightStrengthPercentSlider" type="range" min="0" max="200" step="5" value="25">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Fog bottom height</span>
+							<output id="heightFogBottomYValue" for="heightFogBottomYSlider">0</output>
+							<input id="heightFogBottomYSlider" type="range" min="-4" max="6" step="0.25" value="0">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Fog top height</span>
+							<output id="heightFogTopYValue" for="heightFogTopYSlider">0</output>
+							<input id="heightFogTopYSlider" type="range" min="0.25" max="12" step="0.25" value="0.25">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Fog noise amount</span>
+							<output id="heightFogNoiseAmountPercentValue" for="heightFogNoiseAmountPercentSlider">0%</output>
+							<input id="heightFogNoiseAmountPercentSlider" type="range" min="0" max="100" step="1" value="0">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Fog noise scale</span>
+							<output id="heightFogNoiseScalePercentValue" for="heightFogNoiseScalePercentSlider">0%</output>
+							<input id="heightFogNoiseScalePercentSlider" type="range" min="5" max="200" step="5" value="5">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Fog drift speed</span>
+							<output id="heightFogDriftPercentValue" for="heightFogDriftPercentSlider">0%</output>
+							<input id="heightFogDriftPercentSlider" type="range" min="0" max="200" step="5" value="0">
+						</label>
+					</div>
+					<div class="tw-group tw-distance-fog">
+						<div class="debug-toolkit-subtitle">Distance Fog</div>
+						<label class="debug-toolkit-slider">
+							<span>Day intensity</span>
+							<output id="distanceFogDayIntensityPercentValue" for="distanceFogDayIntensityPercentSlider">10%</output>
+							<input id="distanceFogDayIntensityPercentSlider" type="range" min="0" max="200" step="5" value="10">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Night intensity</span>
+							<output id="distanceFogNightIntensityPercentValue" for="distanceFogNightIntensityPercentSlider">100%</output>
+							<input id="distanceFogNightIntensityPercentSlider" type="range" min="0" max="200" step="5" value="100">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Day max distance</span>
+							<output id="distanceFogDayFarValue" for="distanceFogDayFarSlider">72</output>
+							<input id="distanceFogDayFarSlider" type="range" min="16" max="140" step="1" value="72">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Night max distance</span>
+							<output id="distanceFogNightFarValue" for="distanceFogNightFarSlider">48</output>
+							<input id="distanceFogNightFarSlider" type="range" min="16" max="140" step="1" value="48">
+						</label>
+					</div>
+					<div class="tw-group tw-godray">
+						<div class="debug-toolkit-subtitle">Godrays</div>
+						<label class="debug-toolkit-slider">
+							<span>Godray beam opacity</span>
+							<output id="godrayOpacityPercentValue" for="godrayOpacityPercentSlider">30%</output>
+							<input id="godrayOpacityPercentSlider" type="range" min="0" max="100" step="5" value="30">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Godray ground opacity</span>
+							<output id="godrayGroundOpacityPercentValue" for="godrayGroundOpacityPercentSlider">70%</output>
+							<input id="godrayGroundOpacityPercentSlider" type="range" min="0" max="100" step="5" value="70">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Godray lower amount</span>
+							<output id="godrayLowerAmountValue" for="godrayLowerAmountSlider">0</output>
+							<input id="godrayLowerAmountSlider" type="range" min="0" max="50" step="1" value="0">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Godray spread</span>
+							<output id="godraySpreadPercentValue" for="godraySpreadPercentSlider">100%</output>
+							<input id="godraySpreadPercentSlider" type="range" min="0" max="100" step="5" value="100">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Godray convergence</span>
+							<output id="godrayConvergencePercentValue" for="godrayConvergencePercentSlider">50%</output>
+							<input id="godrayConvergencePercentSlider" type="range" min="0" max="100" step="5" value="50">
+						</label>
+						<label class="debug-toolkit-slider">
+							<span>Godray ground color</span>
+							<output id="godrayGroundColorValue" for="godrayGroundColorPicker">#5dfede</output>
+							<input id="godrayGroundColorPicker" type="color" value="#5dfede">
+						</label>
+					</div>
+				</div>
+
+				<div class="debug-toolkit-reset">
+					<button id="debugDefaultsResetButton"
+						class="glass pointer-events-auto cursor-pointer hover:bg-white/10 transition-colors rounded-lg"
+						title="Reset debug menu toggles and sliders">
+						Reset Defaults
+					</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- Camera Zoom Display -->
+	<div class="ui-layer fixed bottom-6 left-1/2 transform -translate-x-1/2 z-20">
+		<span id="cameraZoomDisplay" class="text-xs text-blue-400 font-mono bg-gray-800/80 px-3 py-1 rounded-lg border border-blue-500/30 shadow-lg" style="display: none;">
+			Zoom: 50.00
+		</span>
+	</div>
+
+	<div id="canvas-container">
+	</div>
+	<div id="topDownDebugLegend" aria-hidden="true">
+		<span>Raw linear</span>
+		<span>sRGB</span>
+		<span>Exp 1.4</span>
+		<span>Current</span>
+		<span>Punchy</span>
+		<span>Exp 3.0</span>
+	</div>
+	<div id="orbitPanHintToast" aria-live="polite">
+		<div class="tutorialHintLine" data-tutorial-action="orbit"><span class="inputLabel">LEFT MOUSE BUTTON</span> to orbit</div>
+		<div class="tutorialHintLine" data-tutorial-action="pan"><span class="inputLabel">RIGHT MOUSE BUTTON</span> to pan</div>
+		<div class="tutorialHintLine" data-tutorial-action="zoom"><span class="inputLabel">MOUSE WHEEL</span> to zoom</div>
+	</div>
+	<div id="cameraAngleToast" aria-live="polite"></div>
+
+	<script>
+		const debugToolkitRoot = document.getElementById("debugToolkitRoot");
+		const debugToolkitButton = document.getElementById("debugToolkitButton");
+		const debugToolkitPanel = document.getElementById("debugToolkitPanel");
+		const debugToolkitClose = document.getElementById("debugToolkitClose");
+
+		function setDebugToolkitOpen(open) {
+			debugToolkitPanel.classList.toggle("open", open);
+			debugToolkitButton.style.display = open ? "none" : "inline-block";
+			debugToolkitButton.setAttribute("aria-expanded", open ? "true" : "false");
+		}
+
+		if (debugToolkitRoot && debugToolkitButton && debugToolkitPanel && debugToolkitClose) {
+			const stopDebugToolkitEvent = (event) => event.stopPropagation();
+			debugToolkitRoot.addEventListener("pointerdown", stopDebugToolkitEvent);
+			debugToolkitRoot.addEventListener("pointerup", stopDebugToolkitEvent);
+			debugToolkitRoot.addEventListener("click", stopDebugToolkitEvent);
+			debugToolkitRoot.addEventListener("keydown", stopDebugToolkitEvent);
+
+			debugToolkitButton.addEventListener("click", () => {
+				setDebugToolkitOpen(true);
+			});
+			debugToolkitClose.addEventListener("click", () => {
+				setDebugToolkitOpen(false);
+			});
+		}
+
+		const isIOS = /iP(ad|hone|od)/.test(navigator.userAgent)
+			|| (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+		const iosResetButton = document.getElementById("iosResetButton");
+		const resetButton = document.getElementById("resetButton");
+
+		if (iosResetButton && resetButton)
+			iosResetButton.addEventListener("click", () => resetButton.click());
+
+		const iosDebugToggleButton = document.getElementById("iosDebugToggleButton");
+		const debugToggleButton = document.getElementById("debugToggleButton");
+
+		if (iosDebugToggleButton && debugToggleButton)
+			iosDebugToggleButton.addEventListener("click", () => debugToggleButton.click());
+
+		const iosOrbitRotateButton = document.getElementById("iosOrbitRotateButton");
+		const orbitRotateButton = document.getElementById("orbitRotateButton");
+
+		if (iosOrbitRotateButton && orbitRotateButton)
+			iosOrbitRotateButton.addEventListener("click", () => orbitRotateButton.click());
+
+		const iosGtaoButton = document.getElementById("iosGtaoButton");
+		const topGtaoButton = document.getElementById("topGtaoButton");
+
+		if (iosGtaoButton && topGtaoButton)
+			iosGtaoButton.addEventListener("click", () => topGtaoButton.click());
+
+		const iosStaticAOButton = document.getElementById("iosStaticAOButton");
+		const topStaticAOButton = document.getElementById("topStaticAOButton");
+
+		if (iosStaticAOButton && topStaticAOButton)
+			iosStaticAOButton.addEventListener("click", () => topStaticAOButton.click());
+
+		if (isIOS)
+		{
+			document.body.classList.add("ios-ui-disabled");
+
+			// Enable orbit rotation by default on iOS
+			setTimeout(() => {
+				if (orbitRotateButton) {
+					orbitRotateButton.click();
+				}
+			}, 100);
+		}
+	</script>
+
+	<script type="module" src="LandscapeGenerator.js"></script>
+</body>
+
+</html>
