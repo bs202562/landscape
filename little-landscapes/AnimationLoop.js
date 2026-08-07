@@ -16,7 +16,16 @@ export function createAnimationLoop(dependencies) {
 		const scaledDt = dt * dependencies.getTimeScale();
 		scaledAnimationTime += scaledDt;
 
-		measureFrameStep(frameTimings, 'controls', () => dependencies.controls.update());
+		const thirdPersonActive = dependencies.isThirdPersonActive ? dependencies.isThirdPersonActive() : false;
+		if (!thirdPersonActive) {
+			measureFrameStep(frameTimings, 'controls', () => dependencies.controls.update());
+		}
+		if (dependencies.updateThirdPerson) {
+			measureFrameStep(frameTimings, 'thirdPerson', () => dependencies.updateThirdPerson(dt));
+		}
+		if (dependencies.updateCollectibles) {
+			measureFrameStep(frameTimings, 'collectibles', () => dependencies.updateCollectibles(scaledDt, scaledAnimationTime));
+		}
 		const activeCamera = measureFrameStep(frameTimings, 'activeCamera', () => dependencies.getActiveCamera());
 
 		measureFrameStep(frameTimings, 'billboards', () => dependencies.updateBillboards());

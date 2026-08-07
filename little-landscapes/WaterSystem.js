@@ -63,6 +63,7 @@ export function createLiquidMaterial(options = {}) {
 			varying vec3 vWorldNormal;
 			varying vec3 vViewDir;
 			varying float vWaveHeight;
+			varying vec2 vLiquidWorldXZ;
 
 			vec3 safeLiquidNormalize(vec3 value) {
 				return value * inversesqrt(max(dot(value, value), 0.000001));
@@ -96,6 +97,7 @@ export function createLiquidMaterial(options = {}) {
 
 			vWorldNormal = safeLiquidNormalize(normalMatrix * normal);
 			vViewDir = safeLiquidNormalize(cameraToSurface);
+			vLiquidWorldXZ = liquidWorldPos.xz;
 			`
 		);
 
@@ -112,6 +114,7 @@ export function createLiquidMaterial(options = {}) {
 			varying vec3 vWorldNormal;
 			varying vec3 vViewDir;
 			varying float vWaveHeight;
+			varying vec2 vLiquidWorldXZ;
 			`
 		);
 
@@ -141,6 +144,19 @@ export function createLiquidMaterial(options = {}) {
 			diffuseColor.rgb = mix(diffuseColor.rgb, uDeepColor, 0.3 + waveColorFactor * 0.1);
 			diffuseColor.rgb = mix(diffuseColor.rgb, reflectionRgb, reflectionIntensity);
 			diffuseColor.rgb = mix(diffuseColor.rgb, uFresnelColor, fresnel * 0.6);
+
+			// Drifting interference ripples: two crossed wave sets picked out as toon-style light bands.
+			vec2 ripplePos = vLiquidWorldXZ;
+			float rippleA = sin(ripplePos.x * 7.4 + uTime * 0.9) * sin(ripplePos.y * 6.6 - uTime * 0.75);
+			float rippleB = sin((ripplePos.x + ripplePos.y) * 5.3 - uTime * 1.15) * sin((ripplePos.x - ripplePos.y) * 6.2 + uTime * 0.85);
+			float rippleField = rippleA * 0.6 + rippleB * 0.4 + vWaveHeight * 3.0;
+			float rippleBand = smoothstep(0.55, 0.75, rippleField) * (1.0 - smoothstep(0.8, 0.92, rippleField));
+			diffuseColor.rgb += uFresnelColor * rippleBand * 0.35;
+
+			// Semi-transparent surface: clearest looking straight down, denser at glancing angles;
+			// ripple crests read slightly more solid.
+			diffuseColor.a *= 0.62 + fresnel * 0.38;
+			diffuseColor.a = min(diffuseColor.a + rippleBand * 0.2, 1.0);
 			`
 		);
 	};

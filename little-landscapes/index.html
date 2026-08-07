@@ -111,6 +111,11 @@
 						</div>
 					</button>
 				</div>
+				<div class="walkModeRow">
+					<button id="thirdPersonButton" type="button" title="Toggle third person walk mode (P)">
+						<span id="third-person-hint">Walk mode <span style="color:var(--state-off)">off</span></span>
+					</button>
+				</div>
 			</div>
 		</div>
 
@@ -800,6 +805,16 @@
 		<div class="tutorialHintLine" data-tutorial-action="zoom"><span class="inputLabel">MOUSE WHEEL</span> to zoom</div>
 	</div>
 	<div id="cameraAngleToast" aria-live="polite"></div>
+	<div id="collectiblePanel" aria-label="Collectibles" style="display:none"></div>
+	<div id="collectibleToast" aria-live="polite"></div>
+	<div id="walkModeHelp" aria-hidden="true">
+		<span class="inputLabel">WASD</span> move
+		<span class="walkHelpDot">&middot;</span> <span class="inputLabel">MOUSE</span> look
+		<span class="walkHelpDot">&middot;</span> <span class="inputLabel">SHIFT</span> run
+		<span class="walkHelpDot">&middot;</span> <span class="inputLabel">SPACE</span> jump
+		<span class="walkHelpDot">&middot;</span> <span class="inputLabel">WHEEL</span> zoom
+		<span class="walkHelpDot">&middot;</span> <span class="inputLabel">P</span> exit
+	</div>
 
 	<script>
 		const debugToolkitRoot = document.getElementById("debugToolkitRoot");

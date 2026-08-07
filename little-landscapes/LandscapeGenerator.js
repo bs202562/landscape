@@ -13,6 +13,8 @@ import { TILE_DEFS, ALL_TILES } from './TileDefs.js';
 import { WFC } from './WfcSolver.js';
 import { createGenerationController, DEFAULT_GENERATION_MODE } from './GenerationController.js';
 import { createPointerInteraction } from './PointerInteraction.js';
+import { createThirdPersonMode } from './ThirdPersonMode.js';
+import { createCollectibleSystem } from './CollectibleSystem.js';
 import { createViewController } from './ViewController.js';
 import { createPostPipeline } from './PostPipeline.js';
 import { createStaticAOMapController } from './StaticAOMapController.js';
@@ -984,6 +986,7 @@ function resetHeightFogDebugControls() {
 }
 
 function resetDebugMenuDefaults() {
+	if (thirdPersonMode?.isActive()) thirdPersonMode.exit();
 	setCelShadingMode(2);
 	if (!shadowController.getEnabled()) shadowController.toggleShadows();
 	if (!shadowController.getSoft()) shadowController.toggleShadowSoftness();
@@ -1196,6 +1199,8 @@ let cellVisuals = null;
 let currentView = 'generation'; // 'generation' or 'pieces'
 let cameraMode = 'perspective'; // 'perspective' or 'orthographic'
 let pointerInteraction = null;
+let thirdPersonMode = null;
+let collectibleSystem = null;
 let viewController = null;
 let savedView = null; // Stores the last saved view from localStorage
 
@@ -1464,8 +1469,44 @@ function initThree() {
 	const dayNightTimeValue = document.getElementById('dayNightTimeValue');
 	if (dayNightTimeSlider) dayNightTimeSlider.value = timeOfDayToSliderValue(initialTimeOfDay);
 	if (dayNightTimeValue) dayNightTimeValue.textContent = formatTimeOfDay(initialTimeOfDay);
+	collectibleSystem = createCollectibleSystem({
+		scene,
+		wfc,
+		cellMeshes,
+		instancedMeshes,
+		gridWidth: GRID_WIDTH,
+		gridHeight: GRID_HEIGHT,
+		cellSize: CELL_SIZE,
+		getCurrentSeed,
+		createRandom: (namespace) => {
+			const seed = getCurrentSeed();
+			if (seed === null) throw new Error('expected current seed');
+			return createSeededRandom(seed, namespace);
+		},
+		getTimeOfDay: () => dayNightController.getTimeOfDay(),
+		getCurrentView: () => currentView,
+		getPlayerPosition: () => thirdPersonMode.getPlayerPosition()
+	});
+	thirdPersonMode = createThirdPersonMode({
+		scene,
+		getCamera: () => camera,
+		getControls: () => controls,
+		getCanvas: () => renderer.domElement,
+		cellMeshes,
+		instancedMeshes,
+		gridWidth: GRID_WIDTH,
+		gridHeight: GRID_HEIGHT,
+		cellSize: CELL_SIZE,
+		getCurrentView: () => currentView,
+		updateHint
+	});
+	// Debug handle for automated tests / console tinkering.
+	window.__landscapeDebug = { collectibleSystem, thirdPersonMode };
 	animationLoop = createAnimationLoop({
 		controls,
+		isThirdPersonActive: () => thirdPersonMode.isActive(),
+		updateThirdPerson: (dt) => thirdPersonMode.update(dt),
+		updateCollectibles: (dt, time) => collectibleSystem.update(dt, time),
 		cloudLayer,
 		birdFlocks,
 		getActiveCamera: () => (cameraMode === 'orthographic' && currentView === 'pieces' ? orthoCamera : camera),
@@ -1515,10 +1556,14 @@ bindAppEvents({
 	applyTypedSeed,
 	applyAdjacentSeed,
 	runCurrentSeedAtSpeed: (speed) => generationController.runCurrentSeedAtSpeed(speed),
-	toggleView: () => viewController.toggleView(),
+	toggleView: () => {
+		if (thirdPersonMode?.isActive()) thirdPersonMode.exit();
+		viewController.toggleView();
+	},
 	toggleCamera: () => viewController.toggleCamera(),
 	destroyInstance,
 	onPointerDown: (event) => {
+		if (thirdPersonMode?.isActive()) return;
 		if (event.button === 0) dismissTutorialHint('orbit');
 		if (event.button === 2) dismissTutorialHint('pan');
 		pointerInteraction.onPointerDown(event);
@@ -1552,6 +1597,7 @@ async function init() {
 
 	// Load tile models before first render
 	await loadTileModels({ applyLandscapeMaterial, shouldLogCellInfo });
+	await collectibleSystem.loadModels();
 
 	piecesView.create();
 
@@ -1601,6 +1647,7 @@ generationController = createGenerationController({
 	},
 	onGenerationDone: () => {
 		applyWaterVisibility();
+		if (collectibleSystem) collectibleSystem.rebuild();
 		if (godrayController) godrayController.generateFromSun();
 		if (dayNightController) dayNightController.applyTimeOfDay(dayNightController.getTimeOfDay(), { preserveStarTransition: true });
 		if (giProbeController) giProbeController.handleGenerationDone();
