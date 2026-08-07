@@ -48,7 +48,10 @@ export const TILE_DEFS = [
 	{ name: 'ForestCityGrassW', edges: [C, F, F, G], weight: 2 },
 	{ name: 'RiverWaterEdge', edges: [W, RV, W, W], weight: 2 },
 	{ name: 'RiverForest', edges: [F, RV, F, RV], weight: 2 },
-	{ name: 'RoadWaterEdge', edges: [W, R, G, G], weight: 2 }
+	{ name: 'RoadWaterEdge', edges: [W, R, G, G], weight: 2 },
+	// CS2 bombsite plazas - placed only by the dust2 layout preseed (near-zero weight)
+	{ name: 'SiteA', edges: [R, R, R, R], weight: 0.001 },
+	{ name: 'SiteB', edges: [R, R, R, R], weight: 0.001 }
 ];
 
 export class Tile {

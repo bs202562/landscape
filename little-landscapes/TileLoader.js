@@ -120,12 +120,12 @@ function applyPropAtlasToMaterial(material, texture) {
 	material.needsUpdate = true;
 }
 
-export async function loadTileModels({ applyLandscapeMaterial, shouldLogCellInfo }) {
+export async function loadTileModels({ applyLandscapeMaterial, shouldLogCellInfo, glbPath = 'Tiles.glb', atlasPath = REQUIRED_PROP_ATLAS_PATH }) {
 	const loader = new GLTFLoader();
-	const propAtlasTexture = await loadRequiredTexture(REQUIRED_PROP_ATLAS_PATH);
+	const propAtlasTexture = await loadRequiredTexture(atlasPath);
 	configurePropAtlasTexture(propAtlasTexture);
 	return new Promise((resolve, reject) => {
-		loader.load('Tiles.glb', (gltf) => {
+		loader.load(glbPath, (gltf) => {
 			// First pass: collect all tile-related objects (meshes and groups)
 			// Key format: "BaseName" or "BaseName_v1" to separate variants
 			const tileObjects = {};

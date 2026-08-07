@@ -1579,6 +1579,69 @@ bindAppEvents({
 	})
 });
 
+// Export the generated map as GLB (visual) + JSON (grid logic) for game engines like Godot
+function downloadBlob(blob, filename) {
+	const link = document.createElement('a');
+	link.href = URL.createObjectURL(blob);
+	link.download = filename;
+	link.click();
+	setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+async function exportMapForGodot() {
+	if (!wfc.isDone) {
+		console.warn('Map generation is not finished yet - export may be incomplete.');
+	}
+
+	const { GLTFExporter } = await import('./vendor/three/examples/jsm/exporters/GLTFExporter.js');
+
+	const root = new THREE.Group();
+	root.name = 'GeneratedMap';
+	cellMeshes.forEach((meshData) => {
+		if (!meshData.content) return;
+		root.add(meshData.group.clone(true));
+	});
+
+	// grid spacing as actually rendered (cellSize + tileGap)
+	const spacing = cellMeshes.length > 1
+		? cellMeshes[1].group.position.x - cellMeshes[0].group.position.x
+		: CELL_SIZE;
+
+	const sites = {};
+	wfc.grid.forEach(cell => {
+		if (cell.tile?.name === 'SiteA') sites.A = { x: cell.x, y: cell.y };
+		if (cell.tile?.name === 'SiteB') sites.B = { x: cell.x, y: cell.y };
+	});
+
+	const seed = getCurrentSeed();
+	const mapData = {
+		generator: 'little-landscapes',
+		theme: wfc.layoutMode === 'dust2' ? 'cs2' : 'default',
+		seed,
+		gridWidth: GRID_WIDTH,
+		gridHeight: GRID_HEIGHT,
+		cellSize: CELL_SIZE,
+		cellSpacing: spacing,
+		axes: 'x = grid x * cellSpacing, z = grid y * cellSpacing, y = up',
+		sites,
+		cells: wfc.grid.map(cell => ({
+			x: cell.x,
+			y: cell.y,
+			tile: cell.tile ? cell.tile.name : null,
+			rotation: cell.tile ? cell.tile.rotation : 0
+		}))
+	};
+	downloadBlob(new Blob([JSON.stringify(mapData, null, '\t')], { type: 'application/json' }), `map_${seed}.json`);
+
+	const exporter = new GLTFExporter();
+	exporter.parse(root, (result) => {
+		downloadBlob(new Blob([result], { type: 'model/gltf-binary' }), `map_${seed}.glb`);
+		console.log(`Exported map_${seed}.glb + map_${seed}.json`);
+	}, (error) => {
+		console.error('GLB export failed:', error);
+	}, { binary: true });
+}
+
 // Start
 async function init() {
 	initThree();
@@ -1595,9 +1658,24 @@ async function init() {
 	updateOrbitRotateHint();
 	updateCameraSwayHint();
 
-	// Load tile models before first render
-	await loadTileModels({ applyLandscapeMaterial, shouldLogCellInfo });
+	// Load tile models before first render (?theme=cs2 switches to the desert tile set)
+	const isCs2Theme = new URLSearchParams(window.location.search).get('theme') === 'cs2';
+	const tileTheme = isCs2Theme
+		? { glbPath: 'CS2Tiles.glb', atlasPath: 'Textures/CS2-Atlas.png' }
+		: {};
+	if (isCs2Theme) {
+		// The CS2 tile set has no combo (2x2 / seqN) models - placing combos would leave holes
+		const comboToggle = document.getElementById('comboTilesToggle');
+		if (comboToggle) comboToggle.checked = false;
+		// The vertical gradient tint is tuned for green grass; on pale sand it reads as stains
+		if (verticalGradientEnabled) toggleVerticalGradient();
+		// Generate with the fixed Dust2-style skeleton (A/B sites, three lanes)
+		wfc.layoutMode = 'dust2';
+	}
+	await loadTileModels({ applyLandscapeMaterial, shouldLogCellInfo, ...tileTheme });
 	await collectibleSystem.loadModels();
+
+	document.getElementById('exportMapButton')?.addEventListener('click', exportMapForGodot);
 
 	piecesView.create();
 

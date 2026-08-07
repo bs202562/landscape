@@ -736,7 +736,86 @@ export class WFC {
 		}
 	}
 
+	// Dust2-style fixed skeleton: two bombsite plazas linked by three lanes
+	// (B tunnels / mid / long A) between a north street (CT side) and a south
+	// street (T side). WFC fills everything around it.
+	preseedDust2() {
+		const W = this.width;
+		const H = this.height;
+		const nY = 2;                       // north street (CT side, B/A sites)
+		const sY = H - 3;                   // south street (T side)
+		const bX = 2;                       // B tunnels lane
+		const aX = W - 3;                   // long A lane
+		const mX = Math.floor(W / 2);       // mid lane
+
+		const roadCells = [];
+		const seen = new Set();
+		const addRoad = (x, y) => {
+			const k = `${x},${y}`;
+			if (!seen.has(k)) { seen.add(k); roadCells.push({ x, y }); }
+		};
+		for (let x = bX; x <= aX; x++) { addRoad(x, nY); addRoad(x, sY); }
+		for (let y = nY; y <= sY; y++) { addRoad(bX, y); addRoad(mX, y); addRoad(aX, y); }
+
+		const siteCells = [
+			{ x: bX, y: nY, name: 'SiteB' },
+			{ x: aX, y: nY, name: 'SiteA' },
+		];
+
+		// spawn buildings + site houses hugging the streets
+		const townCells = [
+			{ x: mX - 1, y: nY - 1 }, { x: mX + 1, y: nY - 1 },  // CT spawn
+			{ x: mX - 1, y: sY + 1 }, { x: mX + 1, y: sY + 1 },  // T spawn
+			{ x: aX - 1, y: nY - 1 },                             // A site houses
+			{ x: bX + 1, y: nY - 1 },                             // B site houses
+		].filter(c => c.x > 0 && c.x < W - 1 && c.y > 0 && c.y < H - 1 && !seen.has(`${c.x},${c.y}`));
+
+		if (this.shouldLogCellInfo()) {
+			console.log(`[Dust2 layout] ${roadCells.length} road cells, sites at B(${bX},${nY}) A(${aX},${nY})`);
+		}
+
+		const roadSet = new Set(roadCells.map(c => `${c.x},${c.y}`));
+		this.constrainInfrastructureCells(roadCells, R, roadSet);
+
+		for (const s of siteCells) {
+			const cell = this.grid[s.y * W + s.x];
+			this.constrainCellByName(cell, s.name);
+		}
+
+		for (const { x, y } of townCells) {
+			const cell = this.grid[y * W + x];
+			if (cell.collapsed) continue;
+			cell.options = cell.options.filter(optIdx => {
+				const tile = ALL_TILES[optIdx];
+				const isCityTile = tile.name.toLowerCase().includes('city') || tile.edges.includes(C);
+				return isCityTile && tile.edges.includes(R);
+			});
+			cell.preferredType = 'city';
+		}
+
+		// scatter a couple of oases away from the lanes
+		const forestBlobs = generateForestBlobs(W, H, [], [], townCells, roadCells);
+		const isAdjacentToRoad = (c) => [[0, -1], [1, 0], [0, 1], [-1, 0]].some(([dx, dy]) =>
+			roadSet.has(`${c.x + dx},${c.y + dy}`));
+		const forestCells = forestBlobs.flat().filter(c =>
+			!roadSet.has(`${c.x},${c.y}`) && !isAdjacentToRoad(c) &&
+			!townCells.some(t => t.x === c.x && t.y === c.y));
+		this.constrainInfrastructureCells(forestCells, F, new Set(forestCells.map(c => `${c.x},${c.y}`)));
+
+		this.restrictToPreseededInfrastructure([], roadCells, []);
+
+		const constrainedCells = this.grid.filter(c =>
+			c.options.length > 0 && c.options.length < ALL_TILES.length && !c.collapsed
+		);
+		const propagateSuccess = this.propagateStack([...constrainedCells]);
+		if (!propagateSuccess) {
+			console.warn('Propagation caused a contradiction during dust2 preseed!');
+		}
+	}
+
 	preseed() {
+		if (this.layoutMode === 'dust2') return this.preseedDust2();
+
 		// New bridge-first generation architecture
 		const bridgeLocation = generateBridgeLocation(this.width, this.height, []); // Empty cityClusters initially
 		const riverCells = generateRiver(this.width, this.height, bridgeLocation);
@@ -1181,7 +1260,8 @@ export class WFC {
 			'RiverStraight', 'RiverCorner', 'RiverT', 'RiverCross',
 			'RoadStraight', 'RoadCorner', 'RoadT', 'RoadCross',
 			'RiverBridge', 'Bridge', 'RiverForest',
-			'RoadCityEnd', 'RoadCitySide', 'RoadCityCross', 'RoadCity'
+			'RoadCityEnd', 'RoadCitySide', 'RoadCityCross', 'RoadCity',
+			'SiteA', 'SiteB'
 		]);
 
 		// Tiles that TERMINATE/TRANSITION are OK: RiverEnd, RoadEnd, RiverLake, RiverWaterEdge, RoadWaterEdge

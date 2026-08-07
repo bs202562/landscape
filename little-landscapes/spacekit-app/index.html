@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Space-Kit WFC 沙漠地图 (A/B 点)</title>
+	<script type="importmap">
+		{
+			"imports": {
+				"three": "../vendor/three/build/three.module.js",
+				"three/addons/": "../vendor/three/examples/jsm/"
+			}
+		}
+	</script>
+	<style>
+		body { margin: 0; overflow: hidden; font-family: system-ui, sans-serif; }
+		#ui {
+			position: fixed; top: 12px; left: 12px; z-index: 10;
+			background: rgba(20, 24, 30, 0.75); color: #eee;
+			padding: 10px 14px; border-radius: 10px; font-size: 13px;
+			display: flex; gap: 10px; align-items: center;
+		}
+		#ui label { opacity: 0.8; }
+		#ui input {
+			width: 64px; background: #12161c; color: #eee;
+			border: 1px solid #3a4250; border-radius: 6px; padding: 4px 6px;
+		}
+		#ui button {
+			background: #3d6ef7; color: #fff; border: none;
+			border-radius: 6px; padding: 5px 12px; cursor: pointer;
+		}
+		#ui button:hover { background: #5581f9; }
+		#ui .check { display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+		#ui .check input { width: auto; }
+		#status { position: fixed; bottom: 12px; left: 12px; color: #333; z-index: 10; }
+	</style>
+</head>
+<body>
+	<div id="ui">
+		<label>seed</label><input id="seed" type="number" value="1337">
+		<label>size</label><input id="size" type="number" value="26">
+		<label class="check"><input type="checkbox" id="heightToggle"> 高度地形</label>
+		<button id="regen">重新生成 (R)</button>
+		<button id="walk">角色预览 (P)</button>
+		<label class="check"><input type="checkbox" id="baseOnly"> 只导出地形</label>
+		<button id="export">导出 GLB</button>
+	</div>
+	<div id="status"></div>
+	<script type="module" src="./SpaceKitApp.js"></script>
+</body>
+</html>
